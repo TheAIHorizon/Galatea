@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     # Ollama
     ollama_base_url: str = "http://localhost:11434"
     default_model: str = "qwen3:4b"
+
+    # Sanctum Engine (opt-in; when enabled, chat streaming routes through
+    # Engine instead of hitting Ollama directly). Falls back to direct
+    # Ollama on any Engine error.
+    engine_url: str = "http://localhost:8100"
+    engine_enabled: bool = False
+    engine_read_timeout: float = 300.0
     
     # Wyoming Whisper (STT)
     whisper_host: str = "localhost"

@@ -18,3 +18,8 @@ pyarrow>=16.0.0
 # MCP Integration - Docker & Home Assistant control
 docker>=7.0.0  # Docker SDK for container management
 homeassistant-api>=4.0.0  # Home Assistant API client
+
+# Sanctum Engine client — when GALATEA_ENGINE_ENABLED=true, chat streaming
+# routes through Engine instead of hitting Ollama directly. Falls back to
+# direct Ollama on any error (engine_enabled defaults to false).
+sanctum-engine-client @ git+https://github.com/SanctumSuite/sanctum-engine.git@main#subdirectory=client

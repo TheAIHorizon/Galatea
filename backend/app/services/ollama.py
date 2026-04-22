@@ -1,9 +1,12 @@
 """Ollama LLM Service"""
 import httpx
 import json
+import logging
 from datetime import datetime
 from typing import AsyncGenerator, Optional
 from ..config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def get_time_context(dt: Optional[datetime] = None) -> dict:
@@ -143,37 +146,48 @@ class OllamaService:
         system_prompt: Optional[str] = None,
         enable_thinking: bool = False
     ) -> AsyncGenerator[str, None]:
-        """Stream chat completion from Ollama"""
+        """Stream chat completion. Routes through Sanctum Engine when
+        GALATEA_ENGINE_ENABLED=true, else falls back to direct Ollama.
+
+        Yields text deltas as strings (keeps the existing contract with
+        handlers/voice.py and handlers/search.py unchanged).
+        """
         model = model or self.default_model
-        
+
         # Prepare messages with system prompt
         full_messages = []
         if system_prompt:
             full_messages.append({"role": "system", "content": system_prompt})
         full_messages.extend(messages)
-        
+
         # For Qwen3 and other thinking models, append /no_think to disable reasoning
         if not enable_thinking and full_messages:
-            # Find the last user message and append /no_think
             for i in range(len(full_messages) - 1, -1, -1):
                 if full_messages[i].get("role") == "user":
                     full_messages[i]["content"] = full_messages[i]["content"] + " /no_think"
                     break
-        
+
+        # --- Engine path (opt-in via GALATEA_ENGINE_ENABLED) ---
+        if settings.engine_enabled:
+            try:
+                async for chunk in self._chat_stream_via_engine(full_messages, model):
+                    yield chunk
+                return
+            except Exception as e:
+                logger.warning("Engine stream failed, falling back to direct Ollama: %s", e)
+
+        # --- Direct Ollama path (fallback + default) ---
         payload = {
             "model": model,
             "messages": full_messages,
             "stream": True,
             "options": {
-                # Disable thinking/reasoning for faster responses
-                "num_ctx": 4096,  # Reasonable context window
-            }
+                "num_ctx": 4096,
+            },
         }
-        
-        # Some models support think parameter directly
         if not enable_thinking:
             payload["think"] = False
-        
+
         async with httpx.AsyncClient(timeout=120.0) as client:
             async with client.stream(
                 "POST",
@@ -191,6 +205,39 @@ class OllamaService:
                                 break
                         except json.JSONDecodeError:
                             continue
+
+    async def _chat_stream_via_engine(
+        self,
+        full_messages: list[dict],
+        model: str,
+    ) -> AsyncGenerator[str, None]:
+        """Route a chat stream through Sanctum Engine's /task/stream.
+
+        Yields content deltas only (matches chat_stream's public contract).
+        Engine's done/error events are consumed here; error events raise so
+        chat_stream's outer try/except can fall back to direct Ollama.
+        """
+        from sanctum_engine_client import engine_client  # local import: optional dep
+
+        async for ev in engine_client.run_task_stream(
+            task_type="generate_text",
+            model=model,
+            runtime="ollama",
+            messages=full_messages,
+            max_retries=1,
+            base_url=settings.engine_url,
+            read_timeout=settings.engine_read_timeout,
+        ):
+            t = ev.get("type")
+            if t == "delta":
+                content = ev.get("content") or ""
+                if content:
+                    yield content
+            elif t == "error":
+                raise RuntimeError(
+                    f"Engine stream error: {ev.get('code', 'UNKNOWN')}: {ev.get('message', '')}"
+                )
+            # "done" events are informational; nothing to yield
     
     async def chat(
         self,
