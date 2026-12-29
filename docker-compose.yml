@@ -137,13 +137,13 @@ services:
     networks:
       - galatea-network
     # GPU support - uncomment below for NVIDIA GPU acceleration
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
+     deploy:
+       resources:
+         reservations:
+           devices:
+             - driver: nvidia
+               count: 1
+               capabilities: [gpu]
 
   # ============================================
   # OLLAMA - Local LLM (Optional - use profile)
@@ -161,14 +161,14 @@ services:
     restart: unless-stopped
     networks:
       - galatea-network
-    # GPU support - uncomment for NVIDIA GPU
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
+     GPU support - uncomment for NVIDIA GPU
+     deploy:
+       resources:
+         reservations:
+           devices:
+             - driver: nvidia
+               count: all
+               capabilities: [gpu]
 
   # Model initialization - pulls required models
   ollama-init:
